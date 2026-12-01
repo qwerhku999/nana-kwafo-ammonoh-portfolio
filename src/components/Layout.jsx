@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
@@ -9,16 +9,36 @@ import CustomCursor from './CustomCursor';
 import usePageTransitions from '../hooks/usePageTransitions';
 import { useLenis, resetLenis } from '../hooks/useLenis';
 
-import ThreeStarfield from './ThreeStarfield';
-import ThreeBackground from './ThreeBackground';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+
+const ThreeStarfield = lazy(() => import('./ThreeStarfield'));
+const ThreeBackground = lazy(() => import('./ThreeBackground'));
+const ROUTE_LABELS = {
+  '/': 'Home',
+  '/about': 'About',
+  '/timeline': 'About',
+  '/work': 'Work',
+  '/skills': 'Skills',
+  '/contact': 'Contact'
+};
 
 export default function Layout({ isPreloaderDone }) {
   useLenis();
+  const reducedMotion = useReducedMotion();
   const navigate = useNavigate();
   const location = useLocation();
   const isHeroPage = location.pathname === '/';
+  const previousPathRef = useRef(location.pathname);
+  const [routeAnnouncement, setRouteAnnouncement] = useState('');
   
   const { hasNext, nextRoute, transitionTo } = usePageTransitions({ isActive: isPreloaderDone });
+
+  useEffect(() => {
+    if (previousPathRef.current === location.pathname) return;
+    previousPathRef.current = location.pathname;
+    const routeLabel = ROUTE_LABELS[location.pathname] || 'Page';
+    setRouteAnnouncement(`${routeLabel} page loaded.`);
+  }, [location.pathname]);
 
   // Scroll to top and reset Lenis virtual scroll on route change
   useEffect(() => {
@@ -34,12 +54,21 @@ export default function Layout({ isPreloaderDone }) {
   // Page entry animation and ScrollTrigger re-initialization when route changes
   useEffect(() => {
     if (!isPreloaderDone) return;
+
+    if (reducedMotion) {
+      gsap.killTweensOf('.page-transition-wrapper, .hero-elem, .gsap-reveal, .gsap-work-card');
+      gsap.set('.page-transition-wrapper, .hero-elem, .gsap-reveal, .gsap-work-card', { clearProps: 'all' });
+      ScrollTrigger.refresh();
+      return undefined;
+    }
+
+    const animations = [];
     
     // Smooth page content fade-in
-    gsap.fromTo('.page-transition-wrapper',
+    animations.push(gsap.fromTo('.page-transition-wrapper',
       { opacity: 0 },
       { opacity: 1, duration: 0.45, ease: 'power2.out' }
-    );
+    ));
 
     // Initialize reveals synchronously on next animation frame before paint
     const animFrameId = requestAnimationFrame(() => {
@@ -47,10 +76,10 @@ export default function Layout({ isPreloaderDone }) {
 
       // Hero Elements (only run if on Hero page and elements exist)
       if (isHeroPage) {
-        gsap.fromTo('.hero-elem',
+        animations.push(gsap.fromTo('.hero-elem',
           { y: 50, opacity: 0, scale: 0.95 },
           { y: 0, opacity: 1, scale: 1, duration: 1.2, stagger: 0.2, ease: 'power4.out', delay: 0.2 }
-        );
+        ));
       }
 
       // Staggered Scroll Reveal sections (About, Work, Skills, Timeline, Contact)
@@ -67,6 +96,7 @@ export default function Layout({ isPreloaderDone }) {
               once: true
             }
           });
+          animations.push(tl);
 
           // 1. Masked Word Slide-Up with silky responsive ease
           if (words.length > 0) {
@@ -121,7 +151,7 @@ export default function Layout({ isPreloaderDone }) {
           }
         } else {
           // General Card Containers (Telemetry Deck, Monolith, Abstract Box, etc.)
-          gsap.fromTo(elem,
+          animations.push(gsap.fromTo(elem,
             { y: 35, opacity: 0 },
             {
               y: 0,
@@ -135,13 +165,13 @@ export default function Layout({ isPreloaderDone }) {
                 once: true
               }
             }
-          );
+          ));
         }
       });
 
       // Staggered Work Card Reveals specifically for the Work page
       if (document.querySelector('#work')) {
-        gsap.fromTo('.gsap-work-card',
+        animations.push(gsap.fromTo('.gsap-work-card',
           { y: 100, opacity: 0 },
           {
             y: 0,
@@ -154,12 +184,13 @@ export default function Layout({ isPreloaderDone }) {
               start: 'top 60%'
             }
           }
-        );
+        ));
       }
     });
 
     return () => {
       cancelAnimationFrame(animFrameId);
+      animations.forEach((animation) => animation.kill());
       // Clean up only reveal triggers created here; child components manage their own triggers
       ScrollTrigger.getAll().forEach(t => {
         if (
@@ -174,18 +205,24 @@ export default function Layout({ isPreloaderDone }) {
         }
       });
     };
-  }, [location.pathname, isPreloaderDone, isHeroPage]);
+  }, [location.pathname, isPreloaderDone, isHeroPage, reducedMotion]);
 
   return (
     <>
       <CustomCursor />
-      <ThreeStarfield isHeroPage={isHeroPage} />
-      <ThreeBackground isHeroPage={isHeroPage} />
+      <Suspense fallback={null}>
+        {isPreloaderDone && (isHeroPage ? <ThreeBackground isHeroPage /> : <ThreeStarfield isHeroPage={false} />)}
+      </Suspense>
 
       <Navbar isHeroPage={isHeroPage} />
+      <span className="route-announcer" role="status" aria-live="polite" aria-atomic="true">
+        {routeAnnouncement}
+      </span>
       
       <main className="page-transition-wrapper">
-        <Outlet />
+        <Suspense fallback={null}>
+          <Outlet />
+        </Suspense>
         
         {hasNext && nextRoute && (
           <button

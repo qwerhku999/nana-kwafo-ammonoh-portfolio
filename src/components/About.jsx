@@ -1,48 +1,37 @@
-import dineshPhoto from '../assets/MYphoto.jpeg';
 import EngineeringTelemetry from './EngineeringTelemetry';
 import Timeline from './Timeline';
 import MaskedTitle from './MaskedTitle';
+import { portfolio, services } from '../data/portfolio';
 
 export default function About() {
   return (
     <div className="about-page-wrapper">
-      {/* 1. Core Background & Engineering Philosophy */}
       <section id="about" className="container about-intro-section">
         <div className="about-grid">
           <div className="gsap-reveal">
             <MaskedTitle number="1." text="About Me" />
             <div className="divider" />
-            <p className="text-gray about-text">
-              I’m Dinesh, an AI-Native Full Stack Developer and 4th-year AIML student specializing in architecture-driven, AI-augmented engineering. Rather than spending weeks writing boilerplate code by hand, I operate at the architectural level: designing decoupled system flows, data schemas, API contracts, and responsive UI layouts with HTML, CSS, and Tailwind. By directing generative AI as an engineering co-pilot, I synthesize, debug, and deploy production-ready cloud applications to Cloudflare Pages and Vercel at rapid sprint velocities.
-            </p>
+            {portfolio.biography.map((paragraph) => <p className="text-gray about-text" key={paragraph}>{paragraph}</p>)}
+            <p className="text-gray about-text">I’m pursuing a {portfolio.education.degree} at {portfolio.education.institution}, with graduation expected in 2027.</p>
             <div className="font-mono text-gray skill-list text-sm">
-              <p><span style={{ color: '#fff' }}></span> System Architecture & Data Flows</p>
-              <p><span style={{ color: '#fff' }}></span> AI-Augmented Code Synthesis & Prompting</p>
-              <p><span style={{ color: '#fff' }}></span> UI Layout Craft (HTML, CSS, Tailwind)</p>
-              <p><span style={{ color: '#fff' }}></span> Cloud & Edge Deployments (Cloudflare & Vercel)</p>
+              <p>Website and application development</p>
+              <p>Business-focused digital solutions</p>
+              <p>Database-driven systems</p>
             </div>
           </div>
-
-          <div className="abstract-box hoverable gsap-reveal">
-            <div className="about-photo-wrapper">
-              <img
-                src={dineshPhoto}
-                alt="Dinesh - Full Stack Developer & AI Engineer"
-                className="about-photo-img"
-                loading="eager"
-              />
-            </div>
+          <div className="abstract-box hoverable gsap-reveal about-summary-card">
+            <img src={portfolio.profilePhoto} alt={portfolio.name} className="about-summary-photo" width="608" height="1281" loading="lazy" decoding="async" />
           </div>
         </div>
-
-        {/* Real-Time Engineering Telemetry & Verified Command Channels */}
         <EngineeringTelemetry />
       </section>
-
-      {/* 2. Interactive Evolution Roadmap (Auto-looping + Move Buttons) */}
       <Timeline />
+      <section className="container services-section" id="services">
+        <div className="gsap-reveal"><MaskedTitle number="3." text="Services" /><div className="divider" /></div>
+        <div className="services-grid">
+          {services.map((service, index) => <article className="service-card gsap-reveal" key={service}><span className="font-mono text-gray">0{index + 1}</span><h3>{service}</h3></article>)}
+        </div>
+      </section>
     </div>
   );
 }
-
-

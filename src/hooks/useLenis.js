@@ -33,36 +33,60 @@ export function resetLenis() {
 
 export function useLenis() {
   useEffect(() => {
-    const lenis = new Lenis({
-      duration: 1.2,
-      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
-      direction: 'vertical',
-      gestureDirection: 'vertical',
-      smooth: true,
-      smoothTouch: false,
-      touchMultiplier: 2,
-    });
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let lenis = null;
+    let update;
 
-    globalLenis = lenis;
-    window.__lenis = lenis;
+    const configureLenis = () => {
+      if (lenis) {
+        lenis.destroy();
+        gsap.ticker.remove(update);
+        if (globalLenis === lenis) globalLenis = null;
+        window.__lenis = null;
+        lenis = null;
+      }
 
-    lenis.on('scroll', ScrollTrigger.update);
+      // Native scrolling avoids smoothing motion when the user requests less motion.
+      if (motionPreference.matches) return;
 
-    // Synchronize Lenis with GSAP's ticker
-    const update = (time) => {
-      lenis.raf(time * 1000);
+      lenis = new Lenis({
+        duration: 1.2,
+        easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+        direction: 'vertical',
+        gestureDirection: 'vertical',
+        smooth: true,
+        smoothTouch: false,
+        touchMultiplier: 2,
+      });
+
+      globalLenis = lenis;
+      window.__lenis = lenis;
+
+      lenis.on('scroll', ScrollTrigger.update);
+
+      // Synchronize Lenis with GSAP's ticker when motion is allowed.
+      update = (time) => {
+        lenis.raf(time * 1000);
+      };
+
+      gsap.ticker.add(update);
+      // Keep GSAP's default lag compensation. Calling lagSmoothing(0) disables
+      // its catch-up behavior and can turn intermittent stalls into jumps.
     };
-    
-    gsap.ticker.add(update);
-    gsap.ticker.lagSmoothing(0);
+
+    configureLenis();
+    motionPreference.addEventListener?.('change', configureLenis);
 
     return () => {
-      if (globalLenis === lenis) {
-        globalLenis = null;
-        window.__lenis = null;
+      motionPreference.removeEventListener?.('change', configureLenis);
+      if (lenis) {
+        if (globalLenis === lenis) {
+          globalLenis = null;
+          window.__lenis = null;
+        }
+        lenis.destroy();
+        gsap.ticker.remove(update);
       }
-      lenis.destroy();
-      gsap.ticker.remove(update);
     };
   }, []);
 }

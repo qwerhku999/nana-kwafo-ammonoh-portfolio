@@ -1,9 +1,11 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 
 const STAR_VERT = `
   uniform float uTime;
   uniform float uSpeed;
+  uniform float uReducedMotion;
   attribute float aSize;
   attribute vec3 aColor;
   varying vec3 vColor;
@@ -24,7 +26,7 @@ const STAR_VERT = `
       gl_PointSize = aSize * (800.0 / -mvPosition.z);
       
       // Twinkle effect
-      vAlpha = 0.3 + 0.7 * sin(uTime * 1.5 + position.x * 100.0 + position.y * 50.0);
+      vAlpha = mix(0.3 + 0.7 * sin(uTime * 1.5 + position.x * 100.0 + position.y * 50.0), 0.7, uReducedMotion);
       
       gl_Position = projectionMatrix * mvPosition;
   }
@@ -47,6 +49,7 @@ const STAR_FRAG = `
 `;
 
 export default function ThreeStarfield({ isHeroPage = false }) {
+  const reducedMotion = useReducedMotion();
   const canvasRef = useRef(null);
   const isHeroPageRef = useRef(isHeroPage);
 
@@ -63,17 +66,25 @@ export default function ThreeStarfield({ isHeroPage = false }) {
 
     const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 1, 2000);
     camera.position.z = 1000; // Looking down the -Z axis
+    const isMobileViewport = window.matchMedia('(max-width: 768px)').matches;
+    const isLowPowerDevice = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4;
 
-    const renderer = new THREE.WebGLRenderer({
-      canvas,
-      alpha: true,
-      antialias: true
-    });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        alpha: true,
+        antialias: false
+      });
+    } catch {
+      // The CSS background remains visible when WebGL is unavailable.
+      return undefined;
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isLowPowerDevice ? 1 : isMobileViewport ? 1.25 : 1.6));
     renderer.setSize(window.innerWidth, window.innerHeight);
 
     // 1. Create 3D Static/Twinkling Stars (GPU Accelerated)
-    const starCount = 5000;
+    const starCount = isLowPowerDevice ? 1800 : isMobileViewport ? 2600 : 5000;
     const geometry = new THREE.BufferGeometry();
     const positions = new Float32Array(starCount * 3);
     const colors = new Float32Array(starCount * 3);
@@ -106,7 +117,8 @@ export default function ThreeStarfield({ isHeroPage = false }) {
 
     const uniforms = {
       uTime: { value: 0 },
-      uSpeed: { value: 100.0 } // Forward movement speed
+      uSpeed: { value: reducedMotion ? 0 : 100.0 },
+      uReducedMotion: { value: reducedMotion ? 1 : 0 }
     };
 
     const starMaterial = new THREE.ShaderMaterial({
@@ -124,38 +136,82 @@ export default function ThreeStarfield({ isHeroPage = false }) {
     // 2. Animation Loop
     const initTime = performance.now();
     let animationFrameId;
+    let visible = false;
+    let lastRenderTime = 0;
+    const frameInterval = 1000 / 30;
 
     const tick = () => {
+      animationFrameId = undefined;
+      if (document.hidden || !visible) return;
       // If on Hero page, starfield is invisible (opacity: 0) — skip rendering completely (0% GPU)
       if (isHeroPageRef.current) {
-        animationFrameId = requestAnimationFrame(tick);
         return;
       }
 
-      const elapsedTime = (performance.now() - initTime) * 0.001;
+      const now = performance.now();
+      if (now - lastRenderTime < frameInterval) {
+        animationFrameId = requestAnimationFrame(tick);
+        return;
+      }
+      lastRenderTime = now;
+
+      const elapsedTime = reducedMotion ? 0 : (performance.now() - initTime) * 0.001;
       
       // Update GPU stars time
       uniforms.uTime.value = elapsedTime;
 
       // Gentle camera sway for life
-      camera.position.x = Math.sin(elapsedTime * 0.2) * 50;
-      camera.position.y = Math.cos(elapsedTime * 0.15) * 30;
+      camera.position.x = reducedMotion ? 0 : Math.sin(elapsedTime * 0.2) * 50;
+      camera.position.y = reducedMotion ? 0 : Math.cos(elapsedTime * 0.15) * 30;
       camera.lookAt(0, 0, 0);
 
       renderer.render(scene, camera);
-      animationFrameId = requestAnimationFrame(tick);
+      if (!reducedMotion) animationFrameId = requestAnimationFrame(tick);
     };
 
-    tick();
+    const start = () => {
+      if (!document.hidden && visible && !isHeroPageRef.current && !reducedMotion && animationFrameId === undefined) {
+        animationFrameId = requestAnimationFrame(tick);
+      } else if (!document.hidden && visible && !isHeroPageRef.current && reducedMotion) {
+        tick();
+      }
+    };
+    const stop = () => {
+      if (animationFrameId !== undefined) cancelAnimationFrame(animationFrameId);
+      animationFrameId = undefined;
+    };
+
+    const visibilityObserver = typeof IntersectionObserver === 'undefined'
+      ? null
+      : new IntersectionObserver(([entry]) => {
+          visible = entry.isIntersecting;
+          if (visible) start();
+          else stop();
+        }, { threshold: 0.01 });
+    if (visibilityObserver) visibilityObserver.observe(canvas);
+    else visible = !isHeroPageRef.current;
+    start();
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        stop();
+      } else {
+        start();
+      }
+    };
 
     // 3. Resize Handler
     const handleResize = () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
+      const mobileViewport = window.matchMedia('(max-width: 768px)').matches;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isLowPowerDevice ? 1 : mobileViewport ? 1.25 : 1.6));
       renderer.setSize(window.innerWidth, window.innerHeight);
+      if (reducedMotion && !isHeroPageRef.current) renderer.render(scene, camera);
     };
 
     window.addEventListener('resize', handleResize);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     // WebGL Context Loss Handlers
     const handleContextLost = (e) => {
@@ -173,14 +229,16 @@ export default function ThreeStarfield({ isHeroPage = false }) {
     // Cleanup
     return () => {
       window.removeEventListener('resize', handleResize);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       canvas.removeEventListener('webglcontextrestored', handleContextRestored);
+      visibilityObserver?.disconnect();
       cancelAnimationFrame(animationFrameId);
       geometry.dispose();
       starMaterial.dispose();
       renderer.dispose();
     };
-  }, []);
+  }, [reducedMotion]);
 
   return (
     <canvas 

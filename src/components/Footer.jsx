@@ -1,4 +1,5 @@
 import useTextScramble from '../hooks/useTextScramble';
+import { portfolio } from '../data/portfolio';
 
 function ScrambleLink({ href, children, className, ...props }) {
   const { displayText, onMouseEnter, onMouseLeave } = useTextScramble(children);
@@ -19,11 +20,11 @@ export default function Footer() {
   return (
     <footer>
       <div className="container footer-inner font-mono text-gray">
-        <p>© 2026 BUILD WITH DINESH. All systems operational.</p>
+        <p>© {new Date().getFullYear()} {portfolio.name}</p>
         <div className="social-links uppercase">
-          <ScrambleLink href="https://github.com/DineshS36" className="hoverable" target="_blank" rel="noopener noreferrer">Github</ScrambleLink>
-          <ScrambleLink href="https://www.linkedin.com/in/dinesh-s-173698390" className="hoverable" target="_blank" rel="noopener noreferrer">LinkedIn</ScrambleLink>
-          <ScrambleLink href="https://wa.me/919345380487" className="hoverable" target="_blank" rel="noopener noreferrer">WhatsApp</ScrambleLink>
+          {portfolio.github && <ScrambleLink href={portfolio.github} className="hoverable" target="_blank" rel="noopener noreferrer">Github</ScrambleLink>}
+          {portfolio.linkedin && <ScrambleLink href={portfolio.linkedin} className="hoverable" target="_blank" rel="noopener noreferrer">LinkedIn</ScrambleLink>}
+          {portfolio.whatsapp && <ScrambleLink href={portfolio.whatsapp} className="hoverable" target="_blank" rel="noopener noreferrer">WhatsApp</ScrambleLink>}
         </div>
       </div>
     </footer>

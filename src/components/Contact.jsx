@@ -2,10 +2,13 @@ import { useState, useRef, useMemo } from 'react';
 import { useAudio } from '../hooks/useAudio';
 import Footer from './Footer';
 import MaskedTitle from './MaskedTitle';
+import { portfolio } from '../data/portfolio';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 
 export default function Contact() {
   const monolithRef = useRef(null);
   const { playHoverSound, playClickSound } = useAudio();
+  const reducedMotion = useReducedMotion();
 
   const [formData, setFormData] = useState({
     senderName: '',
@@ -47,7 +50,8 @@ export default function Contact() {
 
   const handleCopyEmail = () => {
     playClickSound();
-    navigator.clipboard.writeText('itsdinesh036@gmail.com');
+    if (!portfolio.email) return;
+    navigator.clipboard.writeText(portfolio.email);
     setCopied(true);
     setTimeout(() => setCopied(false), 2400);
   };
@@ -55,6 +59,11 @@ export default function Contact() {
   const handleFormSubmit = (e) => {
     e.preventDefault();
     playClickSound();
+
+    if (!portfolio.email) {
+      setStatusMsg('Contact email is not configured yet. Please check back soon.');
+      return;
+    }
 
     if (!formData.senderName || !formData.senderMessage) {
       setStatusMsg('Please enter your name and message.');
@@ -87,6 +96,14 @@ export default function Contact() {
         console.error('Backend email delivery error:', err);
         throw err;
       });
+
+    if (reducedMotion) {
+      setLaunchProgress(100);
+      sendPromise
+        .then(() => { setSendState('sent'); playClickSound(); })
+        .catch((err) => { setSendState('idle'); setStatusMsg(err.message || 'Transmission failed. Please try again or use direct email.'); });
+      return;
+    }
 
     const startTime = performance.now();
     const duration = 3400; // 3.4 seconds smooth, slightly slower glide
@@ -174,7 +191,7 @@ export default function Contact() {
                     {launchProgress < 30 && 'Preparing flight trajectory...'}
                     {launchProgress >= 30 && launchProgress < 75 && 'Gliding across communications channel...'}
                     {launchProgress >= 75 && launchProgress < 100 && 'Approaching destination...'}
-                    {launchProgress === 100 && 'Transmission Delivered!'}
+                    {launchProgress === 100 && 'Confirming delivery...'}
                   </div>
 
                   {/* Progress Line */}
@@ -291,7 +308,9 @@ export default function Contact() {
                 <div className="sent-success-icon-wrap">
                   <span className="sent-success-check">✓</span>
                 </div>
-                <h3 className="sent-success-title text-glow uppercase">Message Dispatched</h3>
+                <h3 className="sent-success-title text-glow uppercase" role="status" aria-live="polite" aria-atomic="true">
+                  Message Dispatched
+                </h3>
                 <p className="sent-success-desc text-gray">
                   Thank you, <span style={{ color: '#ffffff' }}>{formData.senderName}</span>! Your message has launched successfully. I’ll review your details and get back to you shortly.
                 </p>
@@ -353,6 +372,7 @@ export default function Contact() {
                       value={formData.senderEmail}
                       onFocus={playHoverSound}
                       onChange={(e) => setFormData({ ...formData, senderEmail: e.target.value })}
+                      required
                     />
                   </div>
 
@@ -382,7 +402,7 @@ export default function Contact() {
                   </button>
 
                   {statusMsg && (
-                    <div className="form-status-msg text-glow font-mono">
+                    <div className="form-status-msg text-glow font-mono" role="alert" aria-live="assertive" aria-atomic="true">
                       {statusMsg}
                     </div>
                   )}
@@ -396,17 +416,25 @@ export default function Contact() {
             <div className="comms-capsule">
               <div className="comms-channel-info">
                 <span className="comms-tag text-gray">My Email:</span>
-                <span className="comms-email">itsdinesh036@gmail.com</span>
+              {portfolio.email ? <a className="comms-email" href={`mailto:${portfolio.email}`}>{portfolio.email}</a> : <span className="comms-email">Email to be confirmed</span>}
               </div>
 
-              <button
+            {portfolio.email && <button
                 type="button"
                 onClick={handleCopyEmail}
                 onMouseEnter={playHoverSound}
                 className="copy-signal-btn hoverable"
               >
                 {copied ? '✓ Copied' : 'Copy Email'}
-              </button>
+            </button>}
+
+            <div className="contact-social-links">
+              {[
+                ['GitHub', portfolio.github],
+                ['LinkedIn', portfolio.linkedin],
+                [`WhatsApp · ${portfolio.whatsappDisplay}`, portfolio.whatsapp]
+              ].filter(([, href]) => href).map(([label, href]) => <a key={label} href={href} target="_blank" rel="noopener noreferrer" className="telemetry-btn">{label} ↗</a>)}
+            </div>
             </div>
 
             <div className="orbit-availability-tag text-gray">

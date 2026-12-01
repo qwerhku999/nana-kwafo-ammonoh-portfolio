@@ -1,12 +1,14 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import gsap from 'gsap';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 
 export default function HeroGlobeButton() {
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
   const coreRef = useRef(null);
   const navigate = useNavigate();
+  const reducedMotion = useReducedMotion();
 
   // 1. Quantum Holographic Wireframe Globe on HTML5 Canvas
   useEffect(() => {
@@ -15,9 +17,12 @@ export default function HeroGlobeButton() {
 
     const ctx = canvas.getContext('2d');
     let animationFrameId;
+    let visible = false;
+    let lastRenderTime = 0;
+    const frameInterval = 1000 / 30;
 
     const size = 150;
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     canvas.width = size * dpr;
     canvas.height = size * dpr;
     ctx.scale(dpr, dpr);
@@ -28,8 +33,8 @@ export default function HeroGlobeButton() {
 
     let rotY = 0;
     let rotX = 0.35; // Slight tilt
-    let targetSpeed = 0.009;
-    let currentSpeed = 0.009;
+    let targetSpeed = reducedMotion ? 0 : 0.009;
+    let currentSpeed = reducedMotion ? 0 : 0.009;
 
     // Generate latitude / longitude ring points for wireframe sphere
     const rings = [];
@@ -78,6 +83,14 @@ export default function HeroGlobeButton() {
     ];
 
     const render = () => {
+      animationFrameId = undefined;
+      if (document.hidden || !visible) return;
+      const now = performance.now();
+      if (now - lastRenderTime < frameInterval) {
+        animationFrameId = requestAnimationFrame(render);
+        return;
+      }
+      lastRenderTime = now;
       ctx.clearRect(0, 0, size, size);
 
       // Smooth acceleration on hover
@@ -148,10 +161,37 @@ export default function HeroGlobeButton() {
         ctx.shadowBlur = 0;
       });
 
-      animationFrameId = requestAnimationFrame(render);
+      if (!reducedMotion && !document.hidden) animationFrameId = requestAnimationFrame(render);
     };
 
-    render();
+    const start = () => {
+      if (!document.hidden && visible && !reducedMotion && animationFrameId === undefined) {
+        animationFrameId = requestAnimationFrame(render);
+      } else if (!document.hidden && visible && reducedMotion) {
+        render();
+      }
+    };
+    const stop = () => {
+      if (animationFrameId !== undefined) cancelAnimationFrame(animationFrameId);
+      animationFrameId = undefined;
+    };
+
+    const visibilityObserver = typeof IntersectionObserver === 'undefined'
+      ? null
+      : new IntersectionObserver(([entry]) => {
+          visible = entry.isIntersecting;
+          if (visible) start();
+          else stop();
+        }, { threshold: 0.05 });
+    if (visibilityObserver) visibilityObserver.observe(canvas);
+    else visible = true;
+    start();
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) stop();
+      else start();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     // Hook speed adjustments to hover state
     const updateTargetSpeed = (fast) => {
@@ -165,16 +205,23 @@ export default function HeroGlobeButton() {
     canvas.addEventListener('mouseleave', handleMouseLeave);
 
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      visibilityObserver?.disconnect();
       canvas.removeEventListener('mouseenter', handleMouseEnter);
       canvas.removeEventListener('mouseleave', handleMouseLeave);
       cancelAnimationFrame(animationFrameId);
     };
-  }, []);
+  }, [reducedMotion]);
 
   // 2. Continuous Floating Levitation
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
+    if (reducedMotion) {
+      gsap.killTweensOf(el);
+      gsap.set(el, { clearProps: 'transform,filter,opacity' });
+      return undefined;
+    }
 
     // Subtle continuous floating levitation
     const floatAnim = gsap.to(el, {
@@ -188,13 +235,13 @@ export default function HeroGlobeButton() {
     return () => {
       floatAnim.kill();
     };
-  }, []);
+  }, [reducedMotion]);
 
   // 3. Autonomous Portal Click Exit Animation
   const handlePortalClick = (e) => {
     e.preventDefault();
     const el = containerRef.current;
-    if (!el) {
+    if (!el || reducedMotion) {
       navigate('/about');
       return;
     }

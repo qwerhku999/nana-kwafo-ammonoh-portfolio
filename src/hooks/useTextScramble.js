@@ -1,12 +1,18 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { useReducedMotion } from './useReducedMotion';
 
 export default function useTextScramble(originalText, speed = 30) {
   const [displayText, setDisplayText] = useState(originalText);
   const intervalRef = useRef(null);
+  const reducedMotion = useReducedMotion();
 
   const chars = '01XYZ_#$+-*[]{}/\\';
 
   const trigger = useCallback(() => {
+    if (reducedMotion) {
+      setDisplayText(originalText);
+      return;
+    }
     let iteration = 0;
     clearInterval(intervalRef.current);
 
@@ -30,7 +36,7 @@ export default function useTextScramble(originalText, speed = 30) {
 
       iteration += 1 / 2;
     }, speed);
-  }, [originalText, speed, chars]);
+  }, [originalText, speed, chars, reducedMotion]);
 
   const onMouseEnter = useCallback(() => {
     trigger();
@@ -45,8 +51,12 @@ export default function useTextScramble(originalText, speed = 30) {
     return () => clearInterval(intervalRef.current);
   }, []);
 
+  useEffect(() => {
+    if (reducedMotion) clearInterval(intervalRef.current);
+  }, [reducedMotion]);
+
   return {
-    displayText,
+    displayText: reducedMotion ? originalText : displayText,
     onMouseEnter,
     onMouseLeave,
   };

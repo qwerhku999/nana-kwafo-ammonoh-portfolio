@@ -29,3 +29,6 @@
 @import './styles/pages/timeline.css';
 @import './styles/pages/contact.css';
 @import './styles/mobile.css';
+
+/* Keep the preference override last so it also covers component styles. */
+@import './styles/accessibility-motion.css';

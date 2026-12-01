@@ -1,463 +1,210 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import gsap from 'gsap';
-import { stopLenis, startLenis } from '../hooks/useLenis';
+import { startLenis, stopLenis } from '../hooks/useLenis';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 
 export default function ProjectModal({ open, onClose, project }) {
   const overlayRef = useRef(null);
   const panelRef = useRef(null);
-  const galleryRef = useRef(null);
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'architecture' | 'prototype'
-  const [prototypeDevice, setPrototypeDevice] = useState('desktop'); // 'desktop' | 'mobile'
-  const [iframeLoaded, setIframeLoaded] = useState(false);
-
-  const images = project?.images ?? [];
-
+  const [activeTab, setActiveTab] = useState('overview');
+  const reducedMotion = useReducedMotion();
   useEffect(() => {
-    if (!open) return;
-    requestAnimationFrame(() => {
-      setActiveIndex(0);
-      setActiveTab('overview');
-      setPrototypeDevice('desktop');
-      setIframeLoaded(false);
-    });
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-
-    const prevOverflow = document.body.style.overflow;
+    if (!open) return undefined;
+    const previous = document.body.style.overflow;
+    const previouslyFocused = document.activeElement;
     document.body.style.overflow = 'hidden';
     stopLenis();
-
-    const tl = gsap.timeline();
-    tl.set(overlayRef.current, { autoAlpha: 0 });
-    tl.set(panelRef.current, { y: 24, autoAlpha: 0, scale: 0.98 });
-
-    tl.to(overlayRef.current, {
-      autoAlpha: 1,
-      duration: 0.22,
-      ease: 'power2.out'
-    });
-
-    tl.to(panelRef.current, {
-      autoAlpha: 1,
-      y: 0,
-      scale: 1,
-      duration: 0.38,
-      ease: 'power3.out'
-    }, '-=0.08');
-
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      startLenis();
-      tl.kill();
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') onClose?.();
-      if (activeTab === 'overview') {
-        if (e.key === 'ArrowLeft') setActiveIndex((i) => Math.max(0, i - 1));
-        if (e.key === 'ArrowRight') setActiveIndex((i) => Math.min(images.length - 1, i + 1));
+    const timeline = gsap.timeline();
+    if (reducedMotion) {
+      gsap.set([overlayRef.current, panelRef.current], { clearProps: 'all' });
+    } else {
+      timeline.fromTo(overlayRef.current, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.2 });
+      timeline.fromTo(panelRef.current, { y: 24, autoAlpha: 0, scale: 0.98 }, { y: 0, autoAlpha: 1, scale: 1, duration: 0.35, ease: 'power3.out' }, '-=0.05');
+    }
+    panelRef.current?.querySelector('.project-modal-close')?.focus();
+    const key = (event) => {
+      if (event.key === 'Escape') onClose?.();
+      if (event.key === 'Tab') {
+        const items = panelRef.current?.querySelectorAll('button:not([disabled]):not([tabindex="-1"]), a[href]:not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])');
+        if (!items?.length) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
       }
     };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose, images.length, activeTab]);
-
-  const onPrev = () => setActiveIndex((i) => Math.max(0, i - 1));
-  const onNext = () => setActiveIndex((i) => Math.min(images.length - 1, i + 1));
-
-  const activeImage = images[activeIndex];
-
-  useEffect(() => {
-    if (!open || !galleryRef.current) return;
-    gsap.fromTo(
-      galleryRef.current,
-      { autoAlpha: 0.001, y: 8 },
-      { autoAlpha: 1, y: 0, duration: 0.25, ease: 'power2.out' }
-    );
-  }, [activeIndex, open]);
-
-  const techStack = useMemo(() => project?.techStack ?? [], [project]);
-  const features = useMemo(() => project?.features ?? project?.keyFeatures ?? [], [project]);
-  const architectureFlow = useMemo(() => project?.architectureFlow ?? [], [project]);
-  const architectureDetails = useMemo(() => project?.architectureDetails ?? [], [project]);
-  const metrics = useMemo(() => project?.metrics ?? [], [project]);
-
-  const githubUrl = project?.githubUrl;
-  const liveDemoUrl = project?.liveDemoUrl || project?.exploreUrl;
-  const exploreUrl = project?.exploreUrl || project?.liveDemoUrl;
-
+    window.addEventListener('keydown', key);
+    return () => { window.removeEventListener('keydown', key); document.body.style.overflow = previous; startLenis(); timeline.kill(); previouslyFocused?.focus?.(); };
+  }, [open, onClose, reducedMotion]);
   if (!open || !project) return null;
+  const links = [{ label: project.githubLabel || 'GitHub repository', href: project.githubUrl }, { label: 'Live website', href: project.liveDemoUrl }].filter((link) => link.href);
+  const problem = project.problem || project.purpose;
+  const features = Array.isArray(project.features) ? project.features.filter(Boolean) : [];
+  const technologies = Array.isArray(project.techStack) ? project.techStack.filter(Boolean) : [];
 
   return createPortal(
     <div
-      className="project-modal-overlay"
       ref={overlayRef}
+      className="project-modal-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label={`${project.title} case study`}
+      aria-label={`${project.title} project details`}
       data-lenis-prevent="true"
-      onWheel={(e) => e.stopPropagation()}
-      onTouchMove={(e) => e.stopPropagation()}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose?.();
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose?.();
       }}
     >
-      <div
-        className="project-modal-panel"
-        ref={panelRef}
-        data-lenis-prevent="true"
-        onWheel={(e) => e.stopPropagation()}
-        onTouchMove={(e) => e.stopPropagation()}
-      >
-        {/* Top Header */}
-        <div className="project-modal-header">
+      <div ref={panelRef} className="project-modal-panel" data-lenis-prevent="true" tabIndex={-1}>
+        <header className="project-modal-header">
           <div>
-            <p className="project-modal-tag font-mono uppercase">
-              {project.category || 'Case Study • Production System'}
-            </p>
-            <h3 className="project-modal-title text-glow-intense uppercase">{project.title}</h3>
-            {project.tagline ? (
-              <p className="project-modal-subtitle text-gray">{project.tagline}</p>
-            ) : null}
+            <p className="project-modal-tag font-mono uppercase">{project.category}</p>
+            <h2 className="project-modal-title text-glow-intense uppercase">{project.title}</h2>
+            <p className="project-modal-subtitle text-gray">{project.tagline}</p>
           </div>
+          <button className="project-modal-close hoverable" type="button" onClick={onClose} aria-label="Close project details">✕</button>
+        </header>
 
+        <nav
+          className="project-modal-tab-bar font-mono"
+          role="tablist"
+          aria-label="Project case study tabs"
+          onKeyDown={(event) => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+            event.preventDefault();
+            const nextTab = event.key === 'Home'
+              ? 'overview'
+              : event.key === 'End'
+                ? 'details'
+                : activeTab === 'overview'
+                  ? 'details'
+                  : 'overview';
+            setActiveTab(nextTab);
+            document.getElementById(`project-${nextTab}-tab`)?.focus();
+          }}
+        >
           <button
-            className="project-modal-close hoverable"
-            onClick={onClose}
-            aria-label="Close modal"
             type="button"
-          >
-            <span aria-hidden="true">✕</span>
-          </button>
-        </div>
-
-        {/* Editorial Case Study Navigation Tab Bar */}
-        <div className="project-modal-tab-bar font-mono">
-          <button
-            type="button"
+            id="project-overview-tab"
+            role="tab"
+            aria-controls="project-overview"
+            aria-selected={activeTab === 'overview'}
+            tabIndex={activeTab === 'overview' ? 0 : -1}
             className={`project-modal-tab-btn hoverable ${activeTab === 'overview' ? 'active' : ''}`}
             onClick={() => setActiveTab('overview')}
           >
-            <span className="tab-number">01</span>
-            <span className="tab-label">OVERVIEW & GALLERY</span>
+            Overview
           </button>
           <button
             type="button"
-            className={`project-modal-tab-btn hoverable ${activeTab === 'architecture' ? 'active' : ''}`}
-            onClick={() => setActiveTab('architecture')}
+            id="project-details-tab"
+            role="tab"
+            aria-controls="project-details"
+            aria-selected={activeTab === 'details'}
+            tabIndex={activeTab === 'details' ? 0 : -1}
+            className={`project-modal-tab-btn hoverable ${activeTab === 'details' ? 'active' : ''}`}
+            onClick={() => setActiveTab('details')}
           >
-            <span className="tab-number">02</span>
-            <span className="tab-label">SYSTEM ARCHITECTURE</span>
+            Case study
           </button>
-          <button
-            type="button"
-            className={`project-modal-tab-btn hoverable ${activeTab === 'prototype' ? 'active' : ''}`}
-            onClick={() => setActiveTab('prototype')}
-          >
-            <span className="tab-number">03</span>
-            <span className="tab-label">LIVE PROTOTYPE</span>
-          </button>
-        </div>
+        </nav>
 
-        {/* TAB 1: OVERVIEW & GALLERY */}
-        {activeTab === 'overview' && (
-          <div className="project-modal-body" data-lenis-prevent="true">
+        {activeTab === 'overview' ? (
+          <div id="project-overview" role="tabpanel" aria-labelledby="project-overview-tab" className="project-modal-body">
             <div className="project-modal-gallery">
-              <div className="project-modal-gallery-main">
-                <img
-                  ref={galleryRef}
-                  src={activeImage}
-                  alt={`${project.title} screenshot ${activeIndex + 1}`}
-                  className="project-modal-image"
-                />
-                {images.length > 1 ? (
-                  <>
-                    <button
-                      className="project-modal-nav-btn hoverable"
-                      onClick={onPrev}
-                      disabled={activeIndex === 0}
-                      type="button"
-                      aria-label="Previous image"
-                    >
-                      ‹
-                    </button>
-                    <button
-                      className="project-modal-nav-btn hoverable"
-                      onClick={onNext}
-                      disabled={activeIndex === images.length - 1}
-                      type="button"
-                      aria-label="Next image"
-                    >
-                      ›
-                    </button>
-                  </>
-                ) : null}
+              <div className="project-preview-art modal-preview">
+                {project.previewImage ? (
+                  <img
+                    src={project.previewImage}
+                    alt={project.previewAlt || `${project.title} project preview`}
+                    className="project-modal-image"
+                    width={project.previewWidth}
+                    height={project.previewHeight}
+                    loading="lazy"
+                    decoding="async"
+                  />
+                ) : (
+                  <div className="preview-window" role="img" aria-label={`Illustrative preview for ${project.title}`}>
+                    <i /><i /><i />
+                    <strong>{project.title}</strong>
+                    <small>{project.previewLabel}</small>
+                    <span className="preview-lines" />
+                  </div>
+                )}
+                <span className="preview-caption font-mono">
+                  {project.previewCaption || (project.previewImage ? 'Project screenshot' : 'ILLUSTRATIVE PREVIEW')}
+                </span>
               </div>
-
-              {images.length > 1 ? (
-                <div className="project-modal-thumbs">
-                  {images.map((src, idx) => (
-                    <button
-                      key={src}
-                      type="button"
-                      className={`project-modal-thumb hoverable ${idx === activeIndex ? 'active' : ''}`}
-                      onClick={() => setActiveIndex(idx)}
-                      aria-label={`Show image ${idx + 1}`}
-                    >
-                      <img src={src} alt="" />
-                    </button>
-                  ))}
-                </div>
-              ) : null}
             </div>
 
             <div className="project-modal-content">
-              {project.problem && (
-                <div className="case-study-callout-card">
-                  <div className="callout-header font-mono uppercase">
-                    <span className="callout-glow-dot"></span> The Engineering Challenge
-                  </div>
-                  <p className="callout-text">{project.problem}</p>
-                </div>
+              {project.description && (
+                <section className="project-modal-section">
+                  <h3 className="project-modal-section-title font-mono uppercase">Overview</h3>
+                  <p className="project-modal-description text-gray">{project.description}</p>
+                </section>
               )}
-
-              {project.description ? (
-                <p className="project-modal-description text-gray">{project.description}</p>
-              ) : null}
-
-              {features?.length ? (
-                <div className="project-modal-section">
-                  <p className="project-modal-section-title font-mono uppercase">Core Capabilities</p>
-                  <ul className="project-modal-list">
-                    {features.map((f) => (
-                      <li key={f}>{f}</li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-
-              {techStack?.length ? (
-                <div className="project-modal-section">
-                  <p className="project-modal-section-title font-mono uppercase">Technologies & Tools</p>
-                  <div className="project-modal-pills">
-                    {techStack.map((t) => (
-                      <span key={t} className="project-modal-pill">
-                        {t}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
-              <div className="project-modal-actions">
-                {liveDemoUrl && liveDemoUrl !== '#' && (
-                  <a
-                    className="project-modal-action-btn hoverable font-mono uppercase primary-btn"
-                    href={liveDemoUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Launch Live App ↗
-                  </a>
-                )}
-
-                {githubUrl ? (
-                  <a
-                    className="project-modal-action-btn hoverable font-mono uppercase"
-                    href={githubUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    GitHub Repo
-                  </a>
-                ) : null}
-
-                <button
-                  type="button"
-                  className="project-modal-action-btn hoverable font-mono uppercase secondary-btn"
-                  onClick={() => setActiveTab('architecture')}
-                >
-                  View Architecture →
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: SYSTEM ARCHITECTURE & DEEP DIVE */}
-        {activeTab === 'architecture' && (
-          <div className="project-modal-architecture-body" data-lenis-prevent="true">
-            {/* 1. Interactive Visual Pipeline Diagram */}
-            <div className="case-study-section">
-              <div className="case-study-section-header">
-                <span className="section-badge font-mono uppercase">01 • Pipeline Flow</span>
-                <h4 className="case-study-heading">Decoupled Distributed Architecture</h4>
-                <p className="case-study-subheading text-gray">
-                  Data flow and security boundary isolation from edge network delivery down to asynchronous processing models.
-                </p>
-              </div>
-
-              {architectureFlow.length > 0 && (
-                <div className="architecture-pipeline-grid" data-lenis-prevent="true">
-                  {architectureFlow.map((node, i) => (
-                    <div key={node.step} className="architecture-node-wrapper">
-                      <div className="architecture-node-card">
-                        <div className="node-step font-mono">{node.step}</div>
-                        <h5 className="node-title uppercase font-mono">{node.title}</h5>
-                        <div className="node-tech-badge font-mono">{node.tech}</div>
-                        <p className="node-desc text-gray">{node.desc}</p>
-                      </div>
-                      {i < architectureFlow.length - 1 && (
-                        <div className="architecture-connector" aria-hidden="true">
-                          <span className="connector-pulse"></span>
-                          <span className="connector-arrow">→</span>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
+              {problem && (
+                <section className="project-modal-section">
+                  <h3 className="project-modal-section-title font-mono uppercase">
+                    {project.problem ? 'Problem' : 'Purpose'}
+                  </h3>
+                  <p className="text-gray">{problem}</p>
+                </section>
               )}
-            </div>
-
-            {/* 2. Key Technical Decisions */}
-            <div className="case-study-section">
-              <div className="case-study-section-header">
-                <span className="section-badge font-mono uppercase">02 • Engineering Strategy</span>
-                <h4 className="case-study-heading">Architectural Decisions & Trade-Offs</h4>
-              </div>
-
-              <div className="architecture-decisions-grid">
-                {architectureDetails.length > 0 ? (
-                  architectureDetails.map((item) => (
-                    <div key={item.title} className="decision-card">
-                      <div className="decision-card-icon font-mono">✦</div>
-                      <h5 className="decision-card-title uppercase font-mono">{item.title}</h5>
-                      <p className="decision-card-desc text-gray">{item.desc}</p>
-                    </div>
-                  ))
-                ) : (
-                  <div className="decision-card">
-                    <h5 className="decision-card-title uppercase font-mono">Decoupled Client & Microservice Boundary</h5>
-                    <p className="decision-card-desc text-gray">
-                      Separated static presentation assets from data parsing APIs, reducing bundle sizes and optimizing client TTFB.
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* 3. Verified Performance & Reliability Metrics */}
-            {metrics.length > 0 && (
-              <div className="case-study-section">
-                <div className="case-study-section-header">
-                  <span className="section-badge font-mono uppercase">03 • Verification</span>
-                  <h4 className="case-study-heading">Observed System Benchmarks</h4>
-                </div>
-
-                <div className="metrics-tiles-grid">
-                  {metrics.map((m) => (
-                    <div key={m.label} className="metric-tile">
-                      <div className="metric-value font-mono text-glow-intense">{m.value}</div>
-                      <div className="metric-label font-mono uppercase text-gray">{m.label}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* TAB 3: LIVE PROTOTYPE EMBED & INTERACTIVE DEVICE FRAME */}
-        {activeTab === 'prototype' && (
-          <div className="project-modal-prototype-body" data-lenis-prevent="true">
-            {/* Luxury Browser Mockup Chrome */}
-            <div className="prototype-browser-bar font-mono">
-              <div className="browser-dots" aria-hidden="true">
-                <span className="dot dot-red"></span>
-                <span className="dot dot-yellow"></span>
-                <span className="dot dot-green"></span>
-              </div>
-
-              <div className="browser-address-bar">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="lock-icon" aria-hidden="true">
-                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                  <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-                </svg>
-                <span className="address-text">{exploreUrl || 'https://production-preview.internal'}</span>
-              </div>
-
-              <div className="prototype-controls">
-                <button
-                  type="button"
-                  className={`device-toggle-btn hoverable ${prototypeDevice === 'desktop' ? 'active' : ''}`}
-                  onClick={() => setPrototypeDevice('desktop')}
-                >
-                  Desktop
-                </button>
-                <button
-                  type="button"
-                  className={`device-toggle-btn hoverable ${prototypeDevice === 'mobile' ? 'active' : ''}`}
-                  onClick={() => setPrototypeDevice('mobile')}
-                >
-                  Mobile (390px)
-                </button>
-                {exploreUrl && (
-                  <a
-                    href={exploreUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="launch-external-btn hoverable"
-                    title="Open live site in new tab"
-                  >
-                    ↗ Open Tab
-                  </a>
-                )}
-              </div>
-            </div>
-
-            {/* Prototype Canvas Viewport */}
-            <div className={`prototype-viewport-container device-${prototypeDevice}`}>
-              {exploreUrl && exploreUrl !== '#' ? (
-                <>
-                  {!iframeLoaded && (
-                    <div className="prototype-loading-overlay font-mono">
-                      <div className="prototype-spinner"></div>
-                      <span>Connecting to secure live preview...</span>
-                    </div>
-                  )}
-                  <iframe
-                    src={exploreUrl}
-                    title={`${project.title} Live Prototype`}
-                    className="prototype-iframe"
-                    onLoad={() => setIframeLoaded(true)}
-                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-                  />
-                </>
-              ) : (
-                <div className="prototype-empty-state">
-                  <p className="font-mono uppercase text-gray">Production environment undergoing private deployment.</p>
-                  {githubUrl && (
+              {project.contribution && (
+                <section className="project-modal-section">
+                  <h3 className="project-modal-section-title font-mono uppercase">My contribution</h3>
+                  <p className="text-gray">{project.contribution}</p>
+                </section>
+              )}
+              {project.status && (
+                <section className="project-modal-section">
+                  <h3 className="project-modal-section-title font-mono uppercase">Current status</h3>
+                  <p className="project-status">{project.status}</p>
+                </section>
+              )}
+              {links.length > 0 && (
+                <div className="project-modal-actions">
+                  {links.map((link) => (
                     <a
-                      href={githubUrl}
-                      target="_blank"
-                      rel="noreferrer"
+                      key={link.label}
                       className="project-modal-action-btn hoverable font-mono uppercase"
+                      href={link.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
                     >
-                      Inspect Source on GitHub
+                      {link.label} ↗
                     </a>
-                  )}
+                  ))}
                 </div>
               )}
             </div>
+          </div>
+        ) : (
+          <div id="project-details" role="tabpanel" aria-labelledby="project-details-tab" className="project-modal-architecture-body">
+            {features.length > 0 && (
+              <section className="project-modal-section">
+                <h3 className="project-modal-section-title font-mono uppercase">Key features</h3>
+                <ul className="project-modal-list">
+                  {features.map((feature) => <li key={feature}>{feature}</li>)}
+                </ul>
+              </section>
+            )}
+            <section className="project-modal-section">
+              <h3 className="project-modal-section-title font-mono uppercase">Technologies</h3>
+              <div className="project-modal-pills">
+                {technologies.length > 0
+                  ? technologies.map((technology) => <span className="project-modal-pill" key={technology}>{technology}</span>)
+                  : <span className="text-gray">To be confirmed</span>}
+              </div>
+            </section>
+            {project.architecture && (
+              <section className="project-modal-section">
+                <h3 className="project-modal-section-title font-mono uppercase">Architecture</h3>
+                <p className="text-gray">{project.architecture}</p>
+              </section>
+            )}
           </div>
         )}
       </div>

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAudio } from '../hooks/useAudio';
+import { portfolio } from '../data/portfolio';
 
 function ConvexText({ text }) {
   if (!text) return null;
@@ -31,6 +32,8 @@ export default function Navbar({ isHeroPage }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
   const ticking = useRef(false);
+  const mobileMenuButtonRef = useRef(null);
+  const mobileDrawerRef = useRef(null);
 
   // Close mobile drawer on route change (render-time adjustment per React 19 standards)
   const [prevPath, setPrevPath] = useState(location.pathname);
@@ -52,14 +55,34 @@ export default function Navbar({ isHeroPage }) {
     }
   }, [mobileMenuOpen]);
 
-  // Close on Escape key press
+  // Keep keyboard focus inside the modal drawer and return it to the trigger on close.
   useEffect(() => {
-    if (!mobileMenuOpen) return;
+    if (!mobileMenuOpen) return undefined;
+    const previouslyFocused = document.activeElement;
+    mobileDrawerRef.current?.querySelector('button:not([disabled]), a[href]')?.focus();
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') setMobileMenuOpen(false);
+      if (e.key === 'Escape') {
+        setMobileMenuOpen(false);
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const focusableItems = mobileDrawerRef.current?.querySelectorAll('button:not([disabled]):not([tabindex="-1"]), a[href]:not([tabindex="-1"])');
+      if (!focusableItems?.length) return;
+      const first = focusableItems[0];
+      const last = focusableItems[focusableItems.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      previouslyFocused?.focus?.();
+    };
   }, [mobileMenuOpen]);
 
   useEffect(() => {
@@ -91,22 +114,6 @@ export default function Navbar({ isHeroPage }) {
     };
   }, [isHeroPage]);
 
-  const onResumeClick = (e) => {
-    e.preventDefault();
-    const href = '/Dinesh_Resume.pdf';
-    try {
-      const a = document.createElement('a');
-      a.href = href;
-      a.download = 'Dinesh_Resume.pdf';
-      a.target = '_self';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    } catch {
-      window.open(href, '_blank', 'noopener,noreferrer');
-    }
-  };
-
   const navRoutes = [
     { path: '/', label: 'Home', number: '01' },
     { path: '/about', label: 'About', number: '02' },
@@ -135,45 +142,8 @@ export default function Navbar({ isHeroPage }) {
           onClick={playClickSound}
           style={{ textDecoration: 'none', color: '#fff', fontSize: '1.5rem', fontWeight: 900, letterSpacing: '0.1em' }}
         >
-          <ConvexText text="DINESH" />
+          <ConvexText text={portfolio.shortName} />
         </Link>
-      </div>
-
-      {/* 1.5 Top-Right Resume (Only visible on Hero page) */}
-      <div
-        className={`hero-logo ${!isHeroPage ? 'fade-out' : 'fade-in'}`}
-        style={{
-          position: 'fixed',
-          top: '2rem',
-          right: '2rem',
-          zIndex: 1000,
-          pointerEvents: isHeroPage ? 'auto' : 'none'
-        }}
-      >
-        <a
-          href="/Dinesh_Resume.pdf"
-          onClick={(e) => { onResumeClick(e); playClickSound(); }}
-          onMouseEnter={playHoverSound}
-          className="nav-link hoverable font-mono uppercase text-glow"
-          aria-label="Download Resume"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '0.75rem',
-            textDecoration: 'none',
-            color: '#fff',
-            fontSize: '1.35rem',
-            fontWeight: 800,
-            letterSpacing: '0.08em'
-          }}
-        >
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <path d="M12 3v10" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-            <path d="M8 11l4 4 4-4" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M4 20h16" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-          </svg>
-          <ConvexText text="Resume" />
-        </a>
       </div>
 
       {/* 2. Glass Dock Navigation (Visible everywhere) */}
@@ -185,7 +155,7 @@ export default function Navbar({ isHeroPage }) {
             className="mobile-brand-link font-mono uppercase text-glow"
             onClick={() => { playClickSound(); setMobileMenuOpen(false); }}
           >
-            Dinesh
+            {portfolio.shortName}
           </Link>
 
           {/* Desktop Navigation Links */}
@@ -200,34 +170,18 @@ export default function Navbar({ isHeroPage }) {
           </div>
 
           <div className="nav-actions">
-            {/* Desktop Resume link */}
-            {!isHeroPage && (
-              <a
-                href="/Dinesh_Resume.pdf"
-                onClick={(e) => { onResumeClick(e); playClickSound(); }}
-                onMouseEnter={playHoverSound}
-                className="nav-link hoverable font-mono uppercase text-glow desktop-resume-link"
-                aria-label="Download Resume"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                  <path d="M12 3v10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                  <path d="M8 11l4 4 4-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  <path d="M4 20h16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                </svg>
-                <ConvexText text="Resume" />
-              </a>
-            )}
-
             {/* Mobile Hamburger Menu Toggle Button */}
             <button
               type="button"
               className="mobile-menu-toggle hoverable"
+              ref={mobileMenuButtonRef}
               onClick={() => {
                 setMobileMenuOpen(prev => !prev);
                 playClickSound();
               }}
               aria-label={mobileMenuOpen ? 'Close Navigation Menu' : 'Open Navigation Menu'}
               aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-navigation-drawer"
             >
               <span className={`hamburger-bar ${mobileMenuOpen ? 'open top' : ''}`} />
               <span className={`hamburger-bar ${mobileMenuOpen ? 'open bot' : ''}`} />
@@ -238,10 +192,14 @@ export default function Navbar({ isHeroPage }) {
 
       {/* 3. Luxury Full-Screen Mobile Navigation Drawer */}
       <div
+        id="mobile-navigation-drawer"
+        ref={mobileDrawerRef}
         className={`mobile-nav-drawer ${mobileMenuOpen ? 'open' : ''}`}
-        role="dialog"
-        aria-modal="true"
+        role={mobileMenuOpen ? 'dialog' : undefined}
+        aria-modal={mobileMenuOpen ? 'true' : undefined}
         aria-label="Navigation Menu"
+        aria-hidden={!mobileMenuOpen}
+        inert={!mobileMenuOpen}
       >
         <div className="mobile-drawer-header font-mono">
           <span className="mobile-drawer-tag text-gray">NAVIGATION</span>
@@ -277,25 +235,8 @@ export default function Navbar({ isHeroPage }) {
         </div>
 
         <div className="mobile-drawer-footer font-mono">
-          <a
-            href="/Dinesh_Resume.pdf"
-            onClick={(e) => {
-              onResumeClick(e);
-              playClickSound();
-              setMobileMenuOpen(false);
-            }}
-            className="mobile-resume-btn hoverable uppercase"
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 3v10" />
-              <path d="M8 11l4 4 4-4" />
-              <path d="M4 20h16" />
-            </svg>
-            Download Resume (PDF)
-          </a>
-
           <div className="mobile-footer-meta text-gray">
-            <span>FULL STACK DEVELOPER & AIML</span>
+            <span>FULL-STACK DEVELOPER</span>
             <span>PORTFOLIO v2.0</span>
           </div>
         </div>

@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 
 export default function CustomCursor() {
   const cursorRef = useRef(null);
   const [isHovered, setIsHovered] = useState(false);
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
     const cursor = cursorRef.current;
     if (!cursor) return;
+    if (reducedMotion) return undefined;
 
     // Skip if on a device without a fine pointing device (e.g. touchscreens)
     if (window.matchMedia && !window.matchMedia('(pointer: fine)').matches) {
@@ -46,6 +49,7 @@ export default function CustomCursor() {
     const interval = setInterval(updateMoonCursor, 3600000); // Recalculate every hour
 
     let isVisible = false;
+    let hovering = false;
 
     // Mouse movement tracker
     const handleMouseMove = (e) => {
@@ -59,10 +63,10 @@ export default function CustomCursor() {
 
       // Check if mouse is hovering over an element with 'hoverable' class
       const target = e.target;
-      if (target && (target.classList.contains('hoverable') || target.closest('.hoverable'))) {
-        setIsHovered(true);
-      } else {
-        setIsHovered(false);
+      const nextHovering = Boolean(target && (target.classList.contains('hoverable') || target.closest('.hoverable')));
+      if (nextHovering !== hovering) {
+        hovering = nextHovering;
+        setIsHovered(nextHovering);
       }
     };
 
@@ -82,11 +86,13 @@ export default function CustomCursor() {
 
     return () => {
       clearInterval(interval);
+      gsap.killTweensOf(cursor);
+      gsap.set(cursor, { clearProps: 'all' });
       window.removeEventListener('mousemove', handleMouseMove);
       document.documentElement.removeEventListener('mouseleave', handleMouseLeave);
       document.documentElement.removeEventListener('mouseenter', handleMouseEnter);
     };
-  }, []);
+  }, [reducedMotion]);
 
   return (
     <div

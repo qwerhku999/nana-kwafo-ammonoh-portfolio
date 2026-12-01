@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import gsap from 'gsap';
 import { Observer } from 'gsap/Observer';
 import { stopLenis, resetLenis } from './useLenis';
+import { useReducedMotion } from './useReducedMotion';
 
 gsap.registerPlugin(Observer);
 
@@ -15,6 +16,9 @@ export default function usePageTransitions({ isActive }) {
   const isNavigating = useRef(false);
   const observerRef = useRef(null);
   const cooldownTimer = useRef(null);
+  const transitionTweenRef = useRef(null);
+  const pendingRouteRef = useRef(null);
+  const reducedMotion = useReducedMotion();
 
   const isModalOrMenuOpen = useCallback(() => {
     return (
@@ -47,8 +51,16 @@ export default function usePageTransitions({ isActive }) {
 
     const targetRoute = ROUTES[nextIndex];
 
+    if (reducedMotion) {
+      window.scrollTo(0, 0);
+      resetLenis();
+      navigate(targetRoute);
+      return;
+    }
+
     // Silky GSAP exit fade on outgoing section
-    gsap.to('.page-transition-wrapper', {
+    pendingRouteRef.current = targetRoute;
+    transitionTweenRef.current = gsap.to('.page-transition-wrapper', {
       opacity: 0,
       duration: 0.28,
       ease: 'power2.in',
@@ -57,10 +69,28 @@ export default function usePageTransitions({ isActive }) {
         if (document.documentElement) document.documentElement.scrollTop = 0;
         if (document.body) document.body.scrollTop = 0;
         resetLenis();
+        pendingRouteRef.current = null;
+        transitionTweenRef.current = null;
         navigate(targetRoute);
       }
     });
-  }, [location.pathname, navigate, isModalOrMenuOpen]);
+  }, [location.pathname, navigate, isModalOrMenuOpen, reducedMotion]);
+
+  useEffect(() => {
+    if (!reducedMotion || !pendingRouteRef.current) return;
+    const targetRoute = pendingRouteRef.current;
+    transitionTweenRef.current?.kill();
+    transitionTweenRef.current = null;
+    pendingRouteRef.current = null;
+    isNavigating.current = false;
+    window.scrollTo(0, 0);
+    resetLenis();
+    navigate(targetRoute);
+  }, [navigate, reducedMotion]);
+
+  useEffect(() => () => {
+    transitionTweenRef.current?.kill();
+  }, []);
 
   // Re-enable observer and release navigation lock after new route has settled
   useEffect(() => {

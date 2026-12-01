@@ -62,7 +62,7 @@ float vnoise(vec3 x){
 float fbm(vec3 p){
   float v = 0.0;
   float a = 0.5;
-  for(int i=0;i<3;i++){
+  for(int i=0;i<2;i++){
     v += a*vnoise(p);
     p = p*2.03 + 11.3;
     a *= 0.5;
@@ -151,7 +151,7 @@ vec2 streamPath(float life, float seed){
 vec3 gravityStars(vec2 p, float time){
   vec3 col = vec3(0.0);
 
-  for(int i = 0; i < 18; i++){
+  for(int i = 0; i < 14; i++){
     float id = float(i);
     float seed = hash1(vec3(id, 17.3, 83.1));
     float speed = mix(0.052, 0.095, hash1(vec3(id, 9.1, 2.7)));
@@ -175,7 +175,7 @@ vec3 gravityStars(vec2 p, float time){
 
     // Previous path samples make a restrained high-speed star trail.
     float trail = 0.0;
-    for(int j = 1; j <= 2; j++){
+    for(int j = 1; j <= 1; j++){
       float previousLife = max(life - float(j)*0.018, 0.0);
       vec2 previousPos = captured > 0.5
         ? vec2(cos(0.10 + previousLife*(2.1 + 2.0*previousLife) + seed*0.35),

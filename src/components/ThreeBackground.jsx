@@ -6,8 +6,10 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { RAY_VERT, RAY_FRAG, COMPOSITE_VERT, COMPOSITE_FRAG } from './shaders.js';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 
 export default function ThreeBackground({ isHeroPage = true }) {
+  const reducedMotion = useReducedMotion();
   const canvasRef = useRef(null);
   const [isInteractive, setIsInteractive] = useState(false);
   const isInteractiveRef = useRef(false);
@@ -28,10 +30,16 @@ export default function ThreeBackground({ isHeroPage = true }) {
     const canvas = canvasRef.current;
     let renderer, composer, bloomPass, compositePass, controls;
     let animationFrameId;
-    let lastRenderMs = 0;
+    let heroVisible = true;
+    let contextLost = false;
+    let lastFrameTime = 0;
+    let lastPointerActivity = 0;
+    const idleFrameInterval = 1000 / 30;
+    const activeFrameInterval = 1000 / 60;
     const cpuCores = navigator.hardwareConcurrency || 8;
     const deviceMemory = navigator.deviceMemory || 8;
     const isLowPowerDevice = cpuCores <= 4 || deviceMemory <= 4;
+    let isMobileViewport = window.matchMedia('(max-width: 768px)').matches;
 
     try {
       renderer = new THREE.WebGLRenderer({
@@ -41,7 +49,7 @@ export default function ThreeBackground({ isHeroPage = true }) {
         alpha: false,
       });
     } catch (e) {
-      console.error('WebGL Initialization Error:', e);
+      console.warn('WebGL is unavailable; using the CSS background fallback.', e);
       return;
     }
 
@@ -67,7 +75,7 @@ export default function ThreeBackground({ isHeroPage = true }) {
     const FIXED_PARAMS = {
       // Keep the shader viable on average laptops and phones. The original
       // 360-step setting was a desktop-demo quality level, not a web baseline.
-      uSteps: 200,
+      uSteps: isLowPowerDevice ? 160 : isMobileViewport ? 175 : 200,
       uDin: 2.75,
       uDout: 40.0,
       uDopMax: 1.85,
@@ -80,7 +88,7 @@ export default function ThreeBackground({ isHeroPage = true }) {
       uSkyFloor: 0.0,
       // Visible differential rotation: inner rings move faster than outer ones,
       // giving the accretion disk a continuous living motion at no extra cost.
-      uRotSpeed: 0.24,
+      uRotSpeed: reducedMotion ? 0 : 0.24,
       bloomStrength: 0.55,
       bloomRadius: 0.35,
       bloomThreshold: 0.55,
@@ -117,7 +125,8 @@ export default function ThreeBackground({ isHeroPage = true }) {
       depthTest: false,
       depthWrite: false,
     });
-    fsScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), fsMat));
+    const quadGeometry = new THREE.PlaneGeometry(2, 2);
+    fsScene.add(new THREE.Mesh(quadGeometry, fsMat));
 
     // Observer Camera: fixed home view, centred at yaw 0° and pitch 2.5°.
     // This keeps the accretion disk horizontal, like the chosen reference.
@@ -128,13 +137,13 @@ export default function ThreeBackground({ isHeroPage = true }) {
     // OrbitControls for interactive double-click exploration
     controls = new OrbitControls(camera, canvas);
     controls.target.set(0, 0, 0);
-    controls.enableDamping = true;
+    controls.enableDamping = !reducedMotion;
     controls.dampingFactor = 0.06;
     controls.minDistance = 2.0;
     controls.maxDistance = 150.0;
     controls.rotateSpeed = 0.6;
     controls.zoomSpeed = 0.8;
-    controls.enabled = false; // Disabled initially in normal browsing mode
+    controls.enabled = isInteractiveRef.current;
 
     // Post-processing pipeline (Bloom + Tone Mapping + Grain)
     const rtType = halfFloatOK ? THREE.HalfFloatType : THREE.UnsignedByteType;
@@ -169,6 +178,14 @@ export default function ThreeBackground({ isHeroPage = true }) {
     );
     composer.addPass(compositePass);
 
+    const handleControlsChange = () => {
+      if (!controls || !composer) return;
+      uniforms.uCamPos.value.copy(camera.position);
+      uniforms.uCamTarget.value.copy(controls.target);
+      composer.render();
+    };
+    if (reducedMotion) controls.addEventListener('change', handleControlsChange);
+
     // Cursor Responsiveness (Smooth Damped LERP Parallax in normal mode)
     let mouseX = 0;
     let mouseY = 0;
@@ -178,6 +195,8 @@ export default function ThreeBackground({ isHeroPage = true }) {
     const handleMouseMove = (event) => {
       mouseX = (event.clientX - window.innerWidth / 2) / (window.innerWidth / 2);
       mouseY = (event.clientY - window.innerHeight / 2) / (window.innerHeight / 2);
+      lastPointerActivity = performance.now();
+      scheduleTick();
     };
 
     const handleMouseLeave = () => {
@@ -189,6 +208,7 @@ export default function ThreeBackground({ isHeroPage = true }) {
     const handleScroll = () => {
       mouseX = 0;
       mouseY = 0;
+      scheduleTick();
     };
 
     window.addEventListener('mousemove', handleMouseMove, { passive: true });
@@ -209,9 +229,10 @@ export default function ThreeBackground({ isHeroPage = true }) {
         return;
       }
 
-      setIsInteractive((prev) => {
-        const next = !prev;
-        if (next) {
+      const next = !isInteractiveRef.current;
+      isInteractiveRef.current = next;
+      setIsInteractive(next);
+      if (next) {
           canvas.style.pointerEvents = 'auto';
           canvas.style.zIndex = '9999'; // Elevate canvas above page content for direct, exclusive drag
           canvas.style.cursor = 'grab';
@@ -219,7 +240,7 @@ export default function ThreeBackground({ isHeroPage = true }) {
           controls.enabled = true;
           controls.target.set(0, 0, 0);
           controls.update();
-        } else {
+      } else {
           canvas.style.pointerEvents = 'none';
           canvas.style.zIndex = '-1'; // Return behind content for normal browsing
           canvas.style.cursor = 'default';
@@ -227,9 +248,8 @@ export default function ThreeBackground({ isHeroPage = true }) {
           controls.enabled = false;
           mouseX = 0;
           mouseY = 0;
-        }
-        return next;
-      });
+      }
+      scheduleTick();
     };
 
     const handlePointerDown = () => {
@@ -246,6 +266,7 @@ export default function ThreeBackground({ isHeroPage = true }) {
 
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
+        isInteractiveRef.current = false;
         setIsInteractive(false);
         canvas.style.pointerEvents = 'none';
         canvas.style.zIndex = '-1';
@@ -266,9 +287,11 @@ export default function ThreeBackground({ isHeroPage = true }) {
     const handleResize = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
+      isMobileViewport = window.matchMedia('(max-width: 768px)').matches;
+      uniforms.uSteps.value = isLowPowerDevice ? 160 : isMobileViewport ? 175 : 200;
       // This shader runs per pixel. Rendering at native Retina resolution made
       // the page needlessly expensive, especially on integrated GPUs.
-      const qualityDpr = isLowPowerDevice ? 0.6 : 0.75;
+      const qualityDpr = isLowPowerDevice ? 0.50 : isMobileViewport ? 0.55 : 0.65;
       const dpr = Math.min(window.devicePixelRatio || 1, qualityDpr);
 
       renderer.setPixelRatio(dpr);
@@ -282,32 +305,53 @@ export default function ThreeBackground({ isHeroPage = true }) {
       renderer.getDrawingBufferSize(_dbSize);
       uniforms.uRes.value.copy(_dbSize);
       compositePass.uniforms.uRes.value.copy(_dbSize);
+      if (reducedMotion) composer.render();
     };
 
     handleResize();
     window.addEventListener('resize', handleResize);
 
+    const heroObserver = typeof IntersectionObserver === 'undefined'
+      ? null
+      : new IntersectionObserver(([entry]) => {
+          heroVisible = entry.isIntersecting;
+          if (heroVisible) scheduleTick();
+          else if (animationFrameId !== undefined) {
+            window.cancelAnimationFrame(animationFrameId);
+            animationFrameId = undefined;
+          }
+        }, { threshold: 0.01 });
+    heroObserver?.observe(canvas);
+
     const initTime = performance.now();
 
     // Render Animation Loop
-    const tick = () => {
-      // If we are not on the hero page, skip rendering entirely to free up 100% of GPU
-      if (!isHeroPageRef.current) {
-        animationFrameId = window.requestAnimationFrame(tick);
-        return;
-      }
+    const canRender = () => !document.hidden && !contextLost && heroVisible && isHeroPageRef.current &&
+      (isInteractiveRef.current || window.scrollY < window.innerHeight * 1.05);
 
-      // If user has scrolled past the hero, pause raymarching completely (0% GPU usage)
-      const isHeroVisible = window.scrollY < window.innerHeight * 1.05;
-      if (!isHeroVisible && !isInteractiveRef.current) {
+    function scheduleTick() {
+      if (canRender() && animationFrameId === undefined && !reducedMotion) {
         animationFrameId = window.requestAnimationFrame(tick);
-        return;
       }
+    }
+
+    function tick() {
+      animationFrameId = undefined;
+      if (!canRender()) return;
 
       const now = performance.now();
+      const recentlyActive = isInteractiveRef.current || now - lastPointerActivity < 700;
+      const frameInterval = recentlyActive ? activeFrameInterval : idleFrameInterval;
+      if (now - lastFrameTime < frameInterval) {
+        animationFrameId = window.requestAnimationFrame(tick);
+        return;
+      }
+      lastFrameTime = now;
       const elapsedTime = (now - initTime) * 0.001;
 
-      if (isInteractiveRef.current) {
+      if (reducedMotion) {
+        // Render a still scene; reduced-motion interactions render on input.
+      } else if (isInteractiveRef.current) {
         // Free Orbit Mode: OrbitControls has full 3D authority
         controls.update();
       } else {
@@ -334,27 +378,43 @@ export default function ThreeBackground({ isHeroPage = true }) {
       }
 
       // Sync uniforms
-      uniforms.uTime.value = elapsedTime;
+      uniforms.uTime.value = reducedMotion ? 0 : elapsedTime;
       uniforms.uCamPos.value.copy(camera.position);
       uniforms.uCamTarget.value.set(0, 0, 0);
-      compositePass.uniforms.uTime.value = elapsedTime;
+      compositePass.uniforms.uTime.value = reducedMotion ? 0 : elapsedTime;
 
       // Render smoothly synced with display VSync
       bloomPass.enabled = halfFloatOK && isInteractiveRef.current;
       composer.render();
-      animationFrameId = window.requestAnimationFrame(tick);
-    };
+      scheduleTick();
+    }
 
     tick();
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        if (animationFrameId !== undefined) window.cancelAnimationFrame(animationFrameId);
+        animationFrameId = undefined;
+      } else {
+        scheduleTick();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     // WebGL Context Loss Handlers
     const handleContextLost = (e) => {
       e.preventDefault();
-      cancelAnimationFrame(animationFrameId);
+      contextLost = true;
+      if (animationFrameId !== undefined) {
+        window.cancelAnimationFrame(animationFrameId);
+        animationFrameId = undefined;
+      }
     };
     const handleContextRestored = () => {
+      contextLost = false;
       handleResize();
-      tick();
+      if (reducedMotion) tick();
+      else scheduleTick();
     };
 
     canvas.addEventListener('webglcontextlost', handleContextLost, false);
@@ -370,14 +430,21 @@ export default function ThreeBackground({ isHeroPage = true }) {
       canvas.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('resize', handleResize);
+      heroObserver?.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       canvas.removeEventListener('webglcontextrestored', handleContextRestored);
       window.cancelAnimationFrame(animationFrameId);
+      if (reducedMotion) controls?.removeEventListener('change', handleControlsChange);
       if (controls) controls.dispose();
       if (composer) composer.dispose();
+      if (bloomPass) bloomPass.dispose();
+      if (compositePass) compositePass.dispose();
+      quadGeometry.dispose();
+      fsMat.dispose();
       if (renderer) renderer.dispose();
     };
-  }, []);
+  }, [reducedMotion]);
 
   return (
     <div

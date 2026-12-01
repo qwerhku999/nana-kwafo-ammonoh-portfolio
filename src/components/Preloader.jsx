@@ -1,12 +1,21 @@
 import { useEffect, useState } from 'react';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 
 export default function Preloader({ onLoaded }) {
+  const reducedMotion = useReducedMotion();
   const isAlreadyDone = typeof window !== 'undefined' && sessionStorage.getItem('preloaderDone') === 'true';
   const [progress, setProgress] = useState(isAlreadyDone ? 100 : 0);
   const [isVisible, setIsVisible] = useState(!isAlreadyDone);
   const [isRendered, setIsRendered] = useState(!isAlreadyDone);
 
   useEffect(() => {
+    if (reducedMotion) {
+      sessionStorage.setItem('preloaderDone', 'true');
+      document.body.style.overflow = 'auto';
+      document.body.style.overflowX = 'hidden';
+      onLoaded?.();
+      return undefined;
+    }
     // If the preloader has already run this session, skip it entirely.
     if (isAlreadyDone) {
       if (onLoaded) onLoaded();
@@ -16,8 +25,10 @@ export default function Preloader({ onLoaded }) {
     document.body.style.overflow = 'hidden';
 
     const startTime = performance.now();
-    const duration = 2500; // Exact 2.5 seconds smooth linear sequence
+    const duration = window.matchMedia('(max-width: 768px)').matches ? 850 : 1100;
     let animationFrameId;
+    let exitTimeoutId;
+    let renderTimeoutId;
 
     const update = (now) => {
       const elapsed = now - startTime;
@@ -31,16 +42,16 @@ export default function Preloader({ onLoaded }) {
         animationFrameId = requestAnimationFrame(update);
       } else {
         setProgress(100);
-        setTimeout(() => {
+        exitTimeoutId = setTimeout(() => {
           setIsVisible(false);
-          setTimeout(() => {
+          renderTimeoutId = setTimeout(() => {
             sessionStorage.setItem('preloaderDone', 'true');
             setIsRendered(false);
             document.body.style.overflow = 'auto';
             document.body.style.overflowX = 'hidden';
             if (onLoaded) onLoaded();
-          }, 600);
-        }, 200);
+        }, 380);
+      }, 120);
       }
     };
 
@@ -48,10 +59,12 @@ export default function Preloader({ onLoaded }) {
 
     return () => {
       cancelAnimationFrame(animationFrameId);
+      clearTimeout(exitTimeoutId);
+      clearTimeout(renderTimeoutId);
     };
-  }, [onLoaded, isAlreadyDone]);
+  }, [onLoaded, isAlreadyDone, reducedMotion]);
 
-  if (!isRendered) return null;
+  if (!isRendered || reducedMotion || isAlreadyDone) return null;
 
   return (
     <div

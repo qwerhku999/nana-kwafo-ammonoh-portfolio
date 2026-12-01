@@ -41,14 +41,15 @@ export async function onRequestPost(context) {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     const cleanEmail = senderEmail && emailRegex.test(senderEmail.trim()) ? senderEmail.trim() : null;
 
-    const apiKey = env?.RESEND_API_KEY || (typeof process !== 'undefined' ? process.env?.RESEND_API_KEY : null);
+    const apiKey = env?.RESEND_API_KEY;
+    const contactEmail = env?.CONTACT_EMAIL;
 
-    if (!apiKey) {
+    if (!apiKey || !contactEmail) {
       console.error('RESEND_API_KEY is not configured in Cloudflare environment.');
       return new Response(
         JSON.stringify({
           success: false,
-          error: 'Server configuration error: RESEND_API_KEY is not set.',
+          error: 'Server configuration error: RESEND_API_KEY and CONTACT_EMAIL must be set.',
         }),
         { status: 500, headers: corsHeaders }
       );
@@ -98,7 +99,7 @@ export async function onRequestPost(context) {
           <div class="field-label">Message Payload</div>
           <div class="message-box">${safeMessage}</div>
           <div class="footer">
-            Dispatched from Dinesh Portfolio Beacon • ${new Date().toUTCString()}
+            Dispatched from Portfolio Contact • ${new Date().toUTCString()}
           </div>
         </div>
       </body>
@@ -107,7 +108,7 @@ export async function onRequestPost(context) {
 
     const emailPayload = {
       from: 'Portfolio Contact <onboarding@resend.dev>',
-      to: ['itsdinesh036@gmail.com'],
+      to: [contactEmail],
       subject: `[Portfolio Inquiry] ${senderName.trim()}`,
       html: emailHtml,
       text: `Name: ${senderName}\nEmail: ${cleanEmail || 'Not provided'}\n\nMessage:\n${senderMessage}`,

@@ -46,12 +46,13 @@ function devEmailApiPlugin() {
               return;
             }
 
-            const env = loadEnv('development', process.cwd(), '');
-            const apiKey = env.RESEND_API_KEY || process.env.RESEND_API_KEY;
+            const env = loadEnv('development', globalThis.process.cwd(), '');
+            const apiKey = env.RESEND_API_KEY || globalThis.process?.env?.RESEND_API_KEY;
+            const contactEmail = env.CONTACT_EMAIL || globalThis.process?.env?.CONTACT_EMAIL;
 
-            if (!apiKey) {
+            if (!apiKey || !contactEmail) {
               res.writeHead(500);
-              res.end(JSON.stringify({ success: false, error: 'RESEND_API_KEY is not set in .env' }));
+              res.end(JSON.stringify({ success: false, error: 'RESEND_API_KEY and CONTACT_EMAIL must be set in .env' }));
               return;
             }
 
@@ -103,7 +104,7 @@ function devEmailApiPlugin() {
                   <div class="field-label">Message Payload</div>
                   <div class="message-box">${safeMessage}</div>
                   <div class="footer">
-                    Dispatched from Dinesh Portfolio Beacon • ${new Date().toUTCString()}
+                    Dispatched from Portfolio Contact • ${new Date().toUTCString()}
                   </div>
                 </div>
               </body>
@@ -112,7 +113,7 @@ function devEmailApiPlugin() {
 
             const emailPayload = {
               from: 'Portfolio Contact <onboarding@resend.dev>',
-              to: ['itsdinesh036@gmail.com'],
+              to: [contactEmail],
               subject: `[Portfolio Inquiry] ${senderName.trim()}`,
               html: emailHtml,
               text: `Name: ${senderName}\nEmail: ${cleanEmail || 'Not provided'}\n\nMessage:\n${senderMessage}`,
